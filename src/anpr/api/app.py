@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
-from fastapi import FastAPI, HTTPException
+import io
+from functools import lru_cache
+from typing import Annotated
+
+import numpy as np
+from fastapi import Depends, FastAPI, HTTPException, UploadFile
+from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, Field
 
 from anpr import __version__
 from anpr.api.stub import stub_records
 from anpr.decode.rto import default_table
+from anpr.detect.yolo import PlateDetector, VisionExtraMissing
 from anpr.ocr.grammar import correct
 from anpr.types import PlateKind, RtoStatus, VehicleRecord
 
@@ -40,6 +47,29 @@ class DecodeResponse(BaseModel):
     rto_district: str | None
     rto_status: RtoStatus | None
     notes: str
+
+
+class DetectedPlate(BaseModel):
+    box: tuple[float, float, float, float] = Field(description="(x1, y1, x2, y2) in pixels.")
+    det_conf: float
+
+
+class DetectResponse(BaseModel):
+    width: int
+    height: int
+    plates: list[DetectedPlate]
+
+
+MAX_IMAGE_BYTES = 20 * 1024 * 1024
+
+
+@lru_cache(maxsize=1)
+def get_detector() -> PlateDetector:
+    """The detector, loaded on first use and shared by every request."""
+    try:
+        return PlateDetector()
+    except VisionExtraMissing as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @app.get("/health")
@@ -79,4 +109,25 @@ def decode(request: DecodeRequest) -> DecodeResponse:
         rto_district=decoded.district,
         rto_status=decoded.status,
         notes=decoded.notes,
+    )
+
+
+@app.post("/detect")
+def detect(
+    image: UploadFile, detector: Annotated[PlateDetector, Depends(get_detector)]
+) -> DetectResponse:
+    """Find number plates in an uploaded image."""
+    data = image.file.read(MAX_IMAGE_BYTES + 1)
+    if len(data) > MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="Image is larger than 20 MB.")
+    try:
+        rgb = np.asarray(Image.open(io.BytesIO(data)).convert("RGB"), dtype=np.uint8)
+    except (UnidentifiedImageError, OSError) as exc:
+        raise HTTPException(status_code=400, detail="File is not a readable image.") from exc
+    frame = np.ascontiguousarray(rgb[:, :, ::-1])  # the detector takes BGR
+    plates = detector.detect(frame)
+    return DetectResponse(
+        width=frame.shape[1],
+        height=frame.shape[0],
+        plates=[DetectedPlate(box=p.box, det_conf=p.det_conf) for p in plates],
     )

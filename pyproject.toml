@@ -10,8 +10,20 @@ authors = [{ name = "AayushCharde" }]
 dependencies = [
     "fastapi>=0.115",
     "numpy>=1.26",
+    "pillow>=10",
     "pydantic>=2.7",
+    "python-multipart>=0.0.9",
     "uvicorn>=0.30",
+]
+
+[project.optional-dependencies]
+vision = [
+    "huggingface-hub>=0.25",
+    "ultralytics==8.4.155",
+]
+ui = [
+    "httpx>=0.27",
+    "streamlit>=1.40",
 ]
 
 [dependency-groups]
@@ -56,3 +68,8 @@ branch = true
 [tool.coverage.report]
 show_missing = true
 fail_under = 90
+
+[[tool.mypy.overrides]]
+module = ["ultralytics.*", "huggingface_hub.*"]
+ignore_missing_imports = true
+follow_imports = "skip"
