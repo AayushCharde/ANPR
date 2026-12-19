@@ -15,11 +15,20 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, UploadFi
 from fastapi.responses import FileResponse
 from PIL import Image
 
+from anpr.annotate import write_annotated
 from anpr.api.store import Job, JobStore
 from anpr.detect.yolo import PlateDetector, VisionExtraMissing
 from anpr.ocr.reader import PlateReader
 from anpr.types import VehicleRecord
-from anpr.video import Frame, Progress, TrackResult, VideoError, open_video, process_frames
+from anpr.video import (
+    Frame,
+    Progress,
+    Sightings,
+    TrackResult,
+    VideoError,
+    open_video,
+    process_frames,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -28,7 +37,8 @@ MAX_VIDEO_BYTES = 200 * 1024 * 1024
 VIDEO_SUFFIXES = {".mp4", ".mov", ".avi", ".mkv", ".webm", ".ogg", ".ogv", ".m4v"}
 _CHUNK = 1024 * 1024
 
-VideoProcessor = Callable[[Path, Progress], list[TrackResult]]
+VideoProcessor = Callable[[Path, Path, Progress], list[TrackResult]]
+"""(uploaded video, where to write the annotated video, progress callback) -> results."""
 
 # One video at a time: the models are not built for concurrent use on one machine.
 _processing = threading.Lock()
@@ -44,18 +54,35 @@ def _reader() -> PlateReader:  # pragma: no cover
     return PlateReader()
 
 
-def _process_video(path: Path, on_progress: Progress) -> list[TrackResult]:  # pragma: no cover
+def _process_video(
+    path: Path, annotated: Path, on_progress: Progress
+) -> list[TrackResult]:  # pragma: no cover
     fps, frame_count, frames = open_video(path)
+    sightings: Sightings = {}
     with _processing:
         # A new detector for each video, because the tracker keeps state between frames.
-        return process_frames(
+        results = process_frames(
             frames,
             fps=fps,
             frame_count=frame_count,
             tracker=PlateDetector(),
             reader=_reader(),
-            on_progress=on_progress,
+            on_progress=lambda f: on_progress(f * 0.8),
+            sightings=sightings,
         )
+        try:
+            write_annotated(
+                path,
+                annotated,
+                sightings,
+                [r.record for r in results],
+                on_progress=lambda f: on_progress(0.8 + f * 0.2),
+            )
+        except Exception:
+            # The records are still good without the playback video.
+            logger.exception("Could not write the annotated video for %s", path.name)
+            annotated.unlink(missing_ok=True)
+    return results
 
 
 def get_video_processor() -> VideoProcessor:
@@ -82,7 +109,7 @@ def run_job(job_id: str, video: Path, store: JobStore, processor: VideoProcessor
 
     try:
         store.set_progress(job_id, 0.0)
-        results = processor(video, on_progress)
+        results = processor(video, store.video_path(job_id), on_progress)
         records = []
         for result in results:
             _save_crop(store.crop_path(job_id, result.record.track_id), result.crop)
@@ -167,3 +194,13 @@ def job_crop(
     if not path.is_file():
         raise HTTPException(status_code=404, detail=f"No crop for track {track_id}")
     return FileResponse(path, media_type="image/jpeg")
+
+
+@router.get("/jobs/{job_id}/video")
+def job_video(job_id: str, store: Annotated[JobStore, Depends(get_store)]) -> FileResponse:
+    """The uploaded video with a box and plate text on each tracked plate, as H.264 MP4."""
+    _job_or_404(job_id, store)
+    path = store.video_path(job_id)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="No annotated video for this job")
+    return FileResponse(path, media_type="video/mp4")

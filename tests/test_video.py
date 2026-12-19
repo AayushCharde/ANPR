@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
+from anpr.annotate import boxes_by_frame, labels_for, output_size
 from anpr.api import videos
 from anpr.api.app import app
 from anpr.api.store import JobStore, default_var_dir
@@ -14,7 +15,7 @@ from anpr.detect.yolo import PlateDetector
 from anpr.ocr.reader import PlateReader
 from anpr.ocr.voting import PlateRead
 from anpr.types import PlateDetection
-from anpr.video import Progress, TrackResult, VideoError, process_frames
+from anpr.video import Progress, Sightings, TrackResult, VideoError, process_frames
 
 CROP = np.full((30, 90, 3), 200, dtype=np.uint8)
 FRAME = np.zeros((100, 200, 3), dtype=np.uint8)
@@ -133,8 +134,9 @@ def test_reader_drops_pad_characters_and_passes_rgb() -> None:
 # --- API ---------------------------------------------------------------------------
 
 
-def fake_processor(path: Path, on_progress: Progress) -> list[TrackResult]:
+def fake_processor(path: Path, annotated: Path, on_progress: Progress) -> list[TrackResult]:
     assert path.is_file()
+    annotated.write_bytes(b"annotated video")
     on_progress(0.5)
     tracker = FakeTracker({0: [det(1, 0)], 1: [det(1, 1)]})
     reader = FakeReader(["TS09AB1234", "TS09AB1234"])
@@ -179,6 +181,12 @@ def test_upload_processes_the_video_and_deletes_it(client: TestClient, store: Jo
     assert client.get(f"/jobs/{job_id}/crops/99").status_code == 404
     assert [j["id"] for j in client.get("/jobs").json()] == [job_id]
 
+    assert job["video"] == f"/jobs/{job_id}/video"
+    video = client.get(job["video"])
+    assert video.status_code == 200
+    assert video.headers["content-type"] == "video/mp4"
+    assert video.content == b"annotated video"
+
 
 def test_upload_rejects_other_file_types(client: TestClient) -> None:
     response = upload(client, name="notes.txt")
@@ -199,6 +207,44 @@ def test_unknown_job_is_404(client: TestClient) -> None:
     assert client.get("/jobs/nope").status_code == 404
     assert client.get("/jobs/nope/records").status_code == 404
     assert client.get("/jobs/nope/crops/1").status_code == 404
+    assert client.get("/jobs/nope/video").status_code == 404
+
+
+def test_job_without_annotated_video(client: TestClient, store: JobStore) -> None:
+    job = store.create_job("clip.mp4")
+    assert client.get(f"/jobs/{job.id}").json()["video"] is None
+    assert client.get(f"/jobs/{job.id}/video").status_code == 404
+
+
+def test_sightings_and_annotation_helpers() -> None:
+    tracker = FakeTracker({0: [det(1, 0), det(2, 0, height=8)], 1: [det(1, 1)]})
+    reader = FakeReader(["TS09AB1234", "TS09AB1234"])
+    sightings: Sightings = {}
+    results = process_frames(
+        [FRAME] * 2, fps=1, tracker=tracker, reader=reader, frame_stride=1, sightings=sightings
+    )
+    assert {track: [f for f, _ in seen] for track, seen in sightings.items()} == {1: [0, 1], 2: [0]}
+
+    records = [r.record for r in results]
+    labels = labels_for(records)
+    assert labels == {1: ("TS 09 AB 1234  Hyderabad", True)}
+    unread = records[0].model_copy(
+        update={
+            "track_id": 5,
+            "kind": "unrecognised",
+            "plate_text": "",
+            "rto_district": None,
+            "state": None,
+        }
+    )
+    assert labels_for([unread]) == {5: ("#5", False)}
+
+    frames = boxes_by_frame(sightings, set(labels))
+    assert sorted(frames) == [0, 1]
+    assert [track for track, _ in frames[0]] == [1]  # track 2 has no record, so no box
+
+    assert output_size(1920, 1080) == (1280, 720)
+    assert output_size(641, 361) == (640, 360)
 
 
 @pytest.mark.parametrize(
@@ -211,7 +257,7 @@ def test_unknown_job_is_404(client: TestClient) -> None:
 def test_failed_job_reports_the_error_and_deletes_the_upload(
     store: JobStore, error: Exception, message: str
 ) -> None:
-    def broken(path: Path, on_progress: Progress) -> list[TrackResult]:
+    def broken(path: Path, annotated: Path, on_progress: Progress) -> list[TrackResult]:
         raise error
 
     job = store.create_job("clip.mp4")

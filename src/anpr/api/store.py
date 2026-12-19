@@ -48,6 +48,8 @@ class Job(BaseModel):
     vehicles: int | None = None
     created_at: str
     finished_at: str | None = None
+    video: str | None = None
+    """URL path of the annotated video, once it exists."""
 
 
 def default_var_dir() -> Path:
@@ -68,7 +70,8 @@ class JobStore:
         self.var_dir = var_dir or default_var_dir()
         self.uploads_dir = self.var_dir / "uploads"
         self.crops_dir = self.var_dir / "crops"
-        for folder in (self.uploads_dir, self.crops_dir):
+        self.videos_dir = self.var_dir / "videos"
+        for folder in (self.uploads_dir, self.crops_dir, self.videos_dir):
             folder.mkdir(parents=True, exist_ok=True)
         self._db = self.var_dir / "anpr.sqlite"
         with self._connect() as conn:
@@ -86,6 +89,16 @@ class JobStore:
 
     def crop_path(self, job_id: str, track_id: int) -> Path:
         return self.crops_dir / job_id / f"{track_id}.jpg"
+
+    def video_path(self, job_id: str) -> Path:
+        """Where the annotated video of a job is kept."""
+        return self.videos_dir / f"{job_id}.mp4"
+
+    def _job(self, row: sqlite3.Row) -> Job:
+        job = Job(**dict(row))
+        if self.video_path(job.id).is_file():
+            job.video = f"/jobs/{job.id}/video"
+        return job
 
     def create_job(self, filename: str) -> Job:
         job = Job(
@@ -105,12 +118,12 @@ class JobStore:
     def get_job(self, job_id: str) -> Job | None:
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
-        return Job(**dict(row)) if row else None
+        return self._job(row) if row else None
 
     def list_jobs(self) -> list[Job]:
         with self._connect() as conn:
             rows = conn.execute("SELECT * FROM jobs ORDER BY created_at DESC, rowid DESC")
-            return [Job(**dict(row)) for row in rows]
+            return [self._job(row) for row in rows]
 
     def set_progress(self, job_id: str, progress: float) -> None:
         with self._connect() as conn:

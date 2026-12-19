@@ -17,6 +17,9 @@ from anpr.types import PlateDetection, VehicleRecord
 
 Frame = npt.NDArray[np.uint8]
 Progress = Callable[[float], None]
+Box = tuple[float, float, float, float]
+Sightings = dict[int, list[tuple[int, Box]]]
+"""Track ID -> every (frame number, box) where the tracker saw that plate."""
 
 
 class Tracker(Protocol):
@@ -90,12 +93,14 @@ def process_frames(
     min_hits: int = 2,
     max_reads_per_track: int = 25,
     on_progress: Progress | None = None,
+    sightings: Sightings | None = None,
 ) -> list[TrackResult]:
     """Run tracking, OCR, voting and decoding over the frames of one video.
 
     Every ``frame_stride``-th frame is processed. A plate is read only when its
     box is at least ``min_plate_height`` pixels tall, and a track becomes a record
     only if it was seen on ``min_hits`` processed frames and read at least once.
+    If ``sightings`` is given, it is filled with every box the tracker reported.
     """
     if frame_stride < 1:
         raise ValueError("frame_stride must be at least 1")
@@ -107,6 +112,8 @@ def process_frames(
             track = tracks.setdefault(det.track_id, _Track(frame_no, frame_no))
             track.last_frame = frame_no
             track.hits += 1
+            if sightings is not None:
+                sightings.setdefault(det.track_id, []).append((frame_no, det.box))
             height = det.box[3] - det.box[1]
             if height < min_plate_height:
                 continue
