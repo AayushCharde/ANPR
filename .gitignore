@@ -21,6 +21,8 @@ weights/
 mlruns/
 runs/
 var/
+*.executed.ipynb
+.ipynb_checkpoints/
 tests/media/*
 !tests/media/SOURCES.md
 data/raw/

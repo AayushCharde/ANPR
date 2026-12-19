@@ -82,6 +82,15 @@ The video is processed as a background job, one at a time, and the uploaded file
 
 The Docker image does not include the vision extra yet, so `/videos` and `/detect` return 503 there.
 
+### Checking the detector by eye
+
+[notebooks/01_detector_check.ipynb](notebooks/01_detector_check.ipynb) loads the YOLO26 plate model and shows what it finds on the photos in `tests/media/images/` and on frames of a test video. It is a visual check, not an accuracy measurement.
+
+```bash
+uv sync --extra vision --group notebook
+uv run jupyter lab notebooks/01_detector_check.ipynb
+```
+
 With Docker:
 
 ```bash
@@ -131,6 +140,7 @@ app/             Streamlit dashboard
 data/            rto_codes.csv, state_codes.csv
 tests/           unit and API tests
 docker/          Dockerfile, compose file
+notebooks/       visual checks of the models
 docs/            project plan
 ```
 

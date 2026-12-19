@@ -38,6 +38,11 @@ dev = [
     "pytest-cov>=5.0",
     "ruff>=0.6",
 ]
+notebook = [
+    "ipykernel>=6",
+    "jupyterlab>=4",
+    "matplotlib>=3.8",
+]
 
 [build-system]
 requires = ["hatchling"]
