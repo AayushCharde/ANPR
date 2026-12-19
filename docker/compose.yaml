@@ -1,0 +1,8 @@
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: ghcr.io/aayushcharde/anpr:latest
+    ports:
+      - "8000:8000"
