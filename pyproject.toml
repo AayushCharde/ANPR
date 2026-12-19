@@ -18,7 +18,9 @@ dependencies = [
 
 [project.optional-dependencies]
 vision = [
+    "fast-plate-ocr[onnx]>=1.0",
     "huggingface-hub>=0.25",
+    "lap>=0.5.12",
     "ultralytics==8.4.155",
 ]
 ui = [
@@ -70,6 +72,6 @@ show_missing = true
 fail_under = 90
 
 [[tool.mypy.overrides]]
-module = ["ultralytics.*", "huggingface_hub.*"]
+module = ["ultralytics.*", "huggingface_hub.*", "fast_plate_ocr.*", "cv2.*"]
 ignore_missing_imports = true
 follow_imports = "skip"
