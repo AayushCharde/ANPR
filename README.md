@@ -1,0 +1,120 @@
+# ANPR India
+
+Reads Indian number plates from video and reports the registering state and RTO district for each vehicle.
+
+A fine-tuned YOLO model finds the plate, a tracker follows it across frames, a plate OCR model reads it, and a lookup table turns the first four characters into state and district. `TS 09 AB 1234` decodes as Telangana, Hyderabad, because `TS` is the state code and `09` is the RTO code.
+
+The full plan, with scope, datasets, targets and the 8-week timeline, is in [docs/project-plan.md](docs/project-plan.md). Work is tracked in [issues](https://github.com/AayushCharde/ANPR/issues), grouped by team label and weekly milestone.
+
+## Status
+
+Early development. The text side of the pipeline works and is tested; the models are not trained yet.
+
+| Stage | State |
+| --- | --- |
+| 1. Ingest video or stream | Not started |
+| 2. Detect plates (YOLO26) | Not started |
+| 3. Track (ByteTrack) | Not started |
+| 4. Crop and clean | Not started |
+| 5. Read (fast-plate-ocr) | Not started |
+| 6. Vote across frames and correct by plate grammar | Working |
+| 7. Decode state and RTO district | Working, with a seed RTO table |
+| API | Serves stub records and a `/decode` endpoint |
+| Dashboard | Not started |
+
+No accuracy numbers are published yet. Baseline results go here once the frozen test set exists.
+
+## Quick start
+
+Requires [uv](https://docs.astral.sh/uv/).
+
+```bash
+uv sync
+uv run pytest
+uv run uvicorn anpr.api.app:app --reload
+```
+
+Then open <http://localhost:8000/docs>, or:
+
+```bash
+curl -s -X POST localhost:8000/decode -H 'content-type: application/json' -d '{"text": "T5 O9 AB 1234"}'
+```
+
+```json
+{
+  "kind": "standard",
+  "raw_text": "T5 O9 AB 1234",
+  "plate_text": "TS 09 AB 1234",
+  "corrections": 2,
+  "state_code": "TS",
+  "state": "Telangana",
+  "rto_code": "09",
+  "rto_office": "Hyderabad Central (Khairatabad)",
+  "rto_district": "Hyderabad",
+  "rto_status": "legacy",
+  "notes": "Replaced by TG for new registrations from March 2024; TS plates remain valid"
+}
+```
+
+With Docker:
+
+```bash
+docker compose -f docker/compose.yaml up --build
+```
+
+## How decoding works
+
+| Case | Example | Result |
+| --- | --- | --- |
+| Standard plate | `MH 12 AB 1234` | Maharashtra, Pune |
+| Renamed state code | `TS 09`, `TG 09` | Both Telangana; `TS` is marked legacy |
+| Reorganised state | `AP 09` | Telangana, Hyderabad, marked legacy |
+| Bharat series | `22 BH 1234 AB` | BH series, no state or district |
+| Delhi, one-digit RTO | `DL 3C AB 1234` | Delhi, RTO 03 |
+| Known state, RTO not in the table | `MH 99 AB 1234` | Maharashtra, no district |
+| Unknown state code | `XX 99 ZZ 9999` | Unrecognised, raw text kept |
+
+Before decoding, look-alike characters are swapped by position (`O`/`0`, `I`/`1`, `B`/`8`, `S`/`5`, `Z`/`2`), so `T5 O9` becomes `TS 09`. All reads of one tracked vehicle are combined first with a confidence-weighted vote per character.
+
+### Limits
+
+- **District means the district of the registering RTO.** It says where the vehicle was registered, not where it is now. Some districts have several RTO codes.
+- **The RTO table is a seed.** [data/rto_codes.csv](data/rto_codes.csv) holds about 150 well-known codes written by hand and not yet checked against state transport sites. Every state and Union Territory code is in [data/state_codes.csv](data/state_codes.csv), so the state is decoded even when the RTO code is missing.
+- **The Delhi and Bharat series patterns are not yet checked against an official source.**
+
+## Interfaces
+
+The layers meet at two fixed interfaces, defined in [src/anpr/types.py](src/anpr/types.py):
+
+- **Detector to recogniser:** `PlateDetection(track_id, frame_no, plate_crop, box, det_conf)`.
+- **Recogniser to platform:** `VehicleRecord`, one JSON record per tracked vehicle with plate text, confidence, state, RTO district, track ID, first-seen and last-seen times, and the best plate crop.
+
+## Repository layout
+
+```text
+src/anpr/
+  decode/        plate formats, RTO lookup
+  ocr/           per-track voting, grammar correction
+  api/           FastAPI app
+  pipeline.py    glues the stages together
+  types.py       the two interfaces
+data/            rto_codes.csv, state_codes.csv
+tests/           unit and API tests
+docker/          Dockerfile, compose file
+docs/            project plan
+```
+
+## Contributing
+
+- Pick an issue, or open one, and get it assigned before starting.
+- Branch from `main`; commits follow [Conventional Commits](https://www.conventionalcommits.org/).
+- `uv run pre-commit install` once, then Ruff, mypy and pytest run on every commit and in CI.
+- Every row of the RTO table is decoded in the test suite, so table edits are tested like code.
+
+## Privacy
+
+Number plates count as personal data once linked to a person. This repository holds no raw footage of other people's vehicles. Sample media is self-recorded with consent or has other plates blurred.
+
+## Licence and cost
+
+AGPL-3.0, see [LICENSE](LICENSE). This is a personal, non-commercial project. Everything in it is open source and nothing is paid: no paid tools, no paid hosting, no commercial licences.

@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+dist/
+build/
+
+# Tooling
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Models, data and experiment output stay out of git (DVC or release assets)
+weights/
+*.pt
+*.onnx
+mlruns/
+runs/
+data/raw/
+data/processed/
+*.mp4
+*.avi
+*.mov
+*.sqlite
+*.db
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
