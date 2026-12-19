@@ -8,19 +8,19 @@ The full plan, with scope, datasets, targets and the 8-week timeline, is in [doc
 
 ## Status
 
-Early development. The text side of the pipeline works and is tested; the models are not trained yet.
+Early development. Plate detection runs on pretrained weights and the text side of the pipeline works and is tested. Reading the plate text from an image is not wired in yet, and no model has been fine-tuned on Indian data.
 
 | Stage | State |
 | --- | --- |
 | 1. Ingest video or stream | Not started |
-| 2. Detect plates (YOLO26) | Not started |
+| 2. Detect plates (YOLO26) | Working on single images, with pretrained YOLO26n plate weights not yet fine-tuned or measured on Indian plates |
 | 3. Track (ByteTrack) | Not started |
 | 4. Crop and clean | Not started |
 | 5. Read (fast-plate-ocr) | Not started |
 | 6. Vote across frames and correct by plate grammar | Working |
 | 7. Decode state and RTO district | Working, with a seed RTO table |
-| API | Serves stub records and a `/decode` endpoint |
-| Dashboard | Not started |
+| API | `/detect` on an uploaded image, `/decode` on plate text, stub vehicle records |
+| Dashboard | Minimal: detect plates in an image, records table with CSV export, decode box |
 
 No accuracy numbers are published yet. Baseline results go here once the frozen test set exists.
 
@@ -55,6 +55,24 @@ curl -s -X POST localhost:8000/decode -H 'content-type: application/json' -d '{"
   "notes": "Replaced by TG for new registrations from March 2024; TS plates remain valid"
 }
 ```
+
+### Plate detection and the dashboard
+
+Detection needs PyTorch and Ultralytics, and the dashboard needs Streamlit. Both are optional extras so the decoder and CI stay light.
+
+```bash
+uv sync --extra vision --extra ui
+uv run uvicorn anpr.api.app:app                 # terminal 1
+uv run streamlit run app/dashboard.py           # terminal 2, opens http://localhost:8501
+```
+
+The first detection downloads the pretrained plate weights ([ishaqinu/yolo26n-license-plate-detection](https://huggingface.co/ishaqinu/yolo26n-license-plate-detection), AGPL-3.0) into `weights/`, which is not committed. They were trained on a global dataset; their model card says accuracy on Indian and two-line plates is not established. Set `ANPR_DETECTOR_WEIGHTS` to use other weights.
+
+```bash
+curl -s -X POST localhost:8000/detect -F image=@car.jpg
+```
+
+The Docker image does not include the vision extra yet, so `/detect` returns 503 there.
 
 With Docker:
 
@@ -93,11 +111,13 @@ The layers meet at two fixed interfaces, defined in [src/anpr/types.py](src/anpr
 
 ```text
 src/anpr/
+  detect/        YOLO26 plate detector
   decode/        plate formats, RTO lookup
   ocr/           per-track voting, grammar correction
   api/           FastAPI app
   pipeline.py    glues the stages together
   types.py       the two interfaces
+app/             Streamlit dashboard
 data/            rto_codes.csv, state_codes.csv
 tests/           unit and API tests
 docker/          Dockerfile, compose file
