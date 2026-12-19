@@ -10,6 +10,7 @@ from __future__ import annotations
 import csv
 import io
 import os
+import time
 from typing import Any
 
 import httpx
@@ -20,6 +21,7 @@ API_URL = os.environ.get("ANPR_API_URL", "http://localhost:8000").rstrip("/")
 RECORD_COLUMNS = [
     "track_id",
     "plate_text",
+    "kind",
     "state",
     "rto_district",
     "rto_office",
@@ -70,6 +72,61 @@ def records_csv(records: list[dict[str, Any]]) -> str:
     return buffer.getvalue()
 
 
+def show_records(records: list[dict[str, Any]], file_name: str) -> None:
+    """Records table with plate crops, and a CSV download."""
+    rows = [
+        {
+            "plate": f"{API_URL}{record['best_crop']}" if record.get("best_crop") else None,
+            **{column: record.get(column) for column in RECORD_COLUMNS},
+        }
+        for record in records
+    ]
+    st.dataframe(
+        rows,
+        hide_index=True,
+        width="stretch",
+        column_config={"plate": st.column_config.ImageColumn("plate", width="medium")},
+    )
+    st.download_button("Download CSV", records_csv(records), file_name=file_name, mime="text/csv")
+
+
+def video_tab() -> None:
+    st.caption(
+        "Upload a video of up to 200 MB. Plates are tracked across frames and each vehicle "
+        "gets one record. The video is deleted from the server once it has been processed."
+    )
+    upload = st.file_uploader(
+        "Video", type=["mp4", "mov", "avi", "mkv", "webm", "m4v"], key="video_upload"
+    )
+    if upload is not None and st.button("Process video", type="primary"):
+        with st.spinner("Uploading"):
+            files = {"video": (upload.name, upload.getvalue(), upload.type)}
+            st.session_state["job_id"] = api("POST", "/videos", files=files)["id"]
+
+    job_id = st.session_state.get("job_id")
+    if job_id is None:
+        return
+    job = api("GET", f"/jobs/{job_id}")
+    bar = st.progress(0.0, text="Waiting to start")
+    while job["status"] in ("queued", "processing"):
+        bar.progress(job["progress"], text=f"Processing {job['filename']}")
+        time.sleep(1)
+        job = api("GET", f"/jobs/{job_id}")
+    bar.empty()
+    if job["status"] == "failed":
+        st.error(f"{job['filename']}: {job['error']}")
+        return
+    records = api("GET", f"/jobs/{job_id}/records")
+    st.subheader(f"{job['filename']}: {len(records)} vehicle(s)")
+    if not records:
+        st.info("No readable plate was found in this video.")
+        return
+    unread = sum(record["kind"] == "unrecognised" for record in records)
+    if unread:
+        st.caption(f"{unread} of {len(records)} plates did not match a known plate format.")
+    show_records(records, f"anpr_{job_id}.csv")
+
+
 def detect_tab() -> None:
     st.caption(
         "Finds plates with the pretrained YOLO26n plate weights. "
@@ -95,16 +152,8 @@ def detect_tab() -> None:
 
 
 def records_tab() -> None:
-    st.caption("One record per tracked vehicle. Stub data until video processing is wired in.")
-    records = api("GET", "/records")
-    st.dataframe(
-        [{column: record.get(column) for column in RECORD_COLUMNS} for record in records],
-        hide_index=True,
-        width="stretch",
-    )
-    st.download_button(
-        "Download CSV", records_csv(records), file_name="anpr_records.csv", mime="text/csv"
-    )
+    st.caption("Example records from stub data, covering each kind of plate the decoder handles.")
+    show_records(api("GET", "/records"), "anpr_records.csv")
 
 
 def decode_tab() -> None:
@@ -132,7 +181,11 @@ def decode_tab() -> None:
 def main() -> None:
     st.set_page_config(page_title="ANPR India", page_icon=":car:", layout="wide")
     st.title("ANPR India")
-    detect, records, decode = st.tabs(["Detect plates", "Vehicle records", "Decode plate text"])
+    video, detect, records, decode = st.tabs(
+        ["Process video", "Detect plates in an image", "Example records", "Decode plate text"]
+    )
+    with video:
+        video_tab()
     with detect:
         detect_tab()
     with records:

@@ -8,19 +8,19 @@ The full plan, with scope, datasets, targets and the 8-week timeline, is in [doc
 
 ## Status
 
-Early development. Plate detection runs on pretrained weights and the text side of the pipeline works and is tested. Reading the plate text from an image is not wired in yet, and no model has been fine-tuned on Indian data.
+Early development. The whole pipeline runs on an uploaded video using pretrained models, but no model has been fine-tuned or measured on Indian plates yet, so expect misreads.
 
 | Stage | State |
 | --- | --- |
-| 1. Ingest video or stream | Not started |
-| 2. Detect plates (YOLO26) | Working on single images, with pretrained YOLO26n plate weights not yet fine-tuned or measured on Indian plates |
-| 3. Track (ByteTrack) | Not started |
-| 4. Crop and clean | Not started |
-| 5. Read (fast-plate-ocr) | Not started |
+| 1. Ingest video or stream | Uploaded video files; no live stream yet |
+| 2. Detect plates (YOLO26) | Working, with pretrained YOLO26n plate weights |
+| 3. Track (ByteTrack) | Working, thresholds not tuned |
+| 4. Crop and clean | Padding and a minimum plate height only; no deskew or blur filter |
+| 5. Read (fast-plate-ocr) | Working, with the pretrained global model |
 | 6. Vote across frames and correct by plate grammar | Working |
 | 7. Decode state and RTO district | Working, with a seed RTO table |
-| API | `/detect` on an uploaded image, `/decode` on plate text, stub vehicle records |
-| Dashboard | Minimal: detect plates in an image, records table with CSV export, decode box |
+| API | Video upload as a background job with SQLite storage, `/detect` on an image, `/decode` on plate text |
+| Dashboard | Minimal: video upload with results table and CSV export, image detection, decode box |
 
 No accuracy numbers are published yet. Baseline results go here once the frozen test set exists.
 
@@ -58,7 +58,7 @@ curl -s -X POST localhost:8000/decode -H 'content-type: application/json' -d '{"
 
 ### Plate detection and the dashboard
 
-Detection needs PyTorch and Ultralytics, and the dashboard needs Streamlit. Both are optional extras so the decoder and CI stay light.
+Detection, tracking and OCR need PyTorch, Ultralytics and fast-plate-ocr, and the dashboard needs Streamlit. Both are optional extras so the decoder and CI stay light.
 
 ```bash
 uv sync --extra vision --extra ui
@@ -68,11 +68,18 @@ uv run streamlit run app/dashboard.py           # terminal 2, opens http://local
 
 The first detection downloads the pretrained plate weights ([ishaqinu/yolo26n-license-plate-detection](https://huggingface.co/ishaqinu/yolo26n-license-plate-detection), AGPL-3.0) into `weights/`, which is not committed. They were trained on a global dataset; their model card says accuracy on Indian and two-line plates is not established. Set `ANPR_DETECTOR_WEIGHTS` to use other weights.
 
+Upload a video of up to 200 MB in the dashboard, or through the API:
+
 ```bash
-curl -s -X POST localhost:8000/detect -F image=@car.jpg
+curl -s -X POST localhost:8000/videos -F video=@clip.mp4      # returns a job id
+curl -s localhost:8000/jobs/<id>                              # status and progress
+curl -s localhost:8000/jobs/<id>/records                      # one record per vehicle
+curl -s -X POST localhost:8000/detect -F image=@car.jpg       # plate boxes in one image
 ```
 
-The Docker image does not include the vision extra yet, so `/detect` returns 503 there.
+The video is processed as a background job, one at a time, and the uploaded file is deleted when the job finishes. Jobs, records and plate crops are kept in `var/`, which is not committed. There is no annotated video playback yet.
+
+The Docker image does not include the vision extra yet, so `/videos` and `/detect` return 503 there.
 
 With Docker:
 
@@ -115,7 +122,8 @@ src/anpr/
   decode/        plate formats, RTO lookup
   ocr/           per-track voting, grammar correction
   api/           FastAPI app
-  pipeline.py    glues the stages together
+  video.py       frames in, one record per vehicle out
+  pipeline.py    vote, correct and decode one track
   types.py       the two interfaces
 app/             Streamlit dashboard
 data/            rto_codes.csv, state_codes.csv
