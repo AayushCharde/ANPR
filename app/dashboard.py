@@ -118,6 +118,9 @@ def video_tab() -> None:
         return
     records = api("GET", f"/jobs/{job_id}/records")
     st.subheader(f"{job['filename']}: {len(records)} vehicle(s)")
+    if job.get("video"):
+        st.video(f"{API_URL}{job['video']}")
+        st.caption("Green: plate decoded. Orange: text did not match a known plate format.")
     if not records:
         st.info("No readable plate was found in this video.")
         return

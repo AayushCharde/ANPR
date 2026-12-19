@@ -19,8 +19,8 @@ Early development. The whole pipeline runs on an uploaded video using pretrained
 | 5. Read (fast-plate-ocr) | Working, with the pretrained global model |
 | 6. Vote across frames and correct by plate grammar | Working |
 | 7. Decode state and RTO district | Working, with a seed RTO table |
-| API | Video upload as a background job with SQLite storage, `/detect` on an image, `/decode` on plate text |
-| Dashboard | Minimal: video upload with results table and CSV export, image detection, decode box |
+| API | Video upload as a background job with SQLite storage and an annotated video, `/detect` on an image, `/decode` on plate text |
+| Dashboard | Video upload with annotated playback, results table and CSV export; image detection; decode box |
 
 No accuracy numbers are published yet. Baseline results go here once the frozen test set exists.
 
@@ -74,10 +74,11 @@ Upload a video of up to 200 MB in the dashboard, or through the API:
 curl -s -X POST localhost:8000/videos -F video=@clip.mp4      # returns a job id
 curl -s localhost:8000/jobs/<id>                              # status and progress
 curl -s localhost:8000/jobs/<id>/records                      # one record per vehicle
+curl -s -o annotated.mp4 localhost:8000/jobs/<id>/video       # video with plate boxes and text
 curl -s -X POST localhost:8000/detect -F image=@car.jpg       # plate boxes in one image
 ```
 
-The video is processed as a background job, one at a time, and the uploaded file is deleted when the job finishes. Jobs, records and plate crops are kept in `var/`, which is not committed. There is no annotated video playback yet.
+The video is processed as a background job, one at a time, and the uploaded file is deleted when the job finishes. Jobs, records, plate crops and the annotated video are kept in `var/`, which is not committed. The annotated video is an H.264 MP4 scaled to at most 1280 px wide, with a green box on each decoded plate and an orange box where the text did not match a plate format.
 
 The Docker image does not include the vision extra yet, so `/videos` and `/detect` return 503 there.
 
@@ -123,6 +124,7 @@ src/anpr/
   ocr/           per-track voting, grammar correction
   api/           FastAPI app
   video.py       frames in, one record per vehicle out
+  annotate.py    writes the annotated video
   pipeline.py    vote, correct and decode one track
   types.py       the two interfaces
 app/             Streamlit dashboard
