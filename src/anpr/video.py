@@ -11,7 +11,7 @@ import numpy as np
 import numpy.typing as npt
 
 from anpr.decode.rto import RtoTable
-from anpr.ocr.voting import PlateRead
+from anpr.ocr.voting import MIN_READ_CONFIDENCE, PlateRead
 from anpr.pipeline import recognise_track
 from anpr.types import PlateDetection, VehicleRecord
 
@@ -92,6 +92,7 @@ def process_frames(
     min_plate_height: float = 14.0,
     min_hits: int = 2,
     max_reads_per_track: int = 25,
+    min_read_confidence: float = MIN_READ_CONFIDENCE,
     on_progress: Progress | None = None,
     sightings: Sightings | None = None,
 ) -> list[TrackResult]:
@@ -100,6 +101,7 @@ def process_frames(
     Every ``frame_stride``-th frame is processed. A plate is read only when its
     box is at least ``min_plate_height`` pixels tall, and a track becomes a record
     only if it was seen on ``min_hits`` processed frames and read at least once.
+    A track with no read of at least ``min_read_confidence`` is reported as unread.
     If ``sightings`` is given, it is filled with every box the tracker reported.
     """
     if frame_stride < 1:
@@ -137,6 +139,7 @@ def process_frames(
             first_seen=round(track.first_frame / fps, 2),
             last_seen=round(track.last_frame / fps, 2),
             table=table,
+            min_read_confidence=min_read_confidence,
         )
         results.append(TrackResult(record=record, crop=track.best_crop))
     return results

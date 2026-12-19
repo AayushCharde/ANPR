@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 from fastapi.testclient import TestClient
 
 from anpr.api.app import app
@@ -26,6 +27,28 @@ def test_recognise_track_votes_corrects_and_decodes() -> None:
     assert (record.track_id, record.first_seen, record.last_seen) == (7, 1.0, 2.5)
     assert record.best_crop == "crops/7.jpg"
     assert 0.0 < record.confidence <= 1.0
+
+
+def test_low_confidence_reads_are_reported_as_unread_not_decoded() -> None:
+    reads = [PlateRead("HR09933", [0.27] * 7), PlateRead("HR90002", [0.22] * 7)]
+    record = recognise_track(4, reads, first_seen=0.0, last_seen=1.0)
+    assert (record.kind, record.plate_text, record.state) == ("unrecognised", "", None)
+    assert record.raw_text  # what was seen is kept for inspection
+    assert record.ocr_confidence == pytest.approx(0.27)
+    assert "minimum confidence of 0.50 (best 0.27)" in record.notes
+
+
+def test_low_confidence_reads_do_not_vote() -> None:
+    reads = [PlateRead("MH12AB1234", [0.9] * 10)] + [PlateRead("MH12A81234", [0.4] * 10)] * 5
+    record = recognise_track(1, reads, first_seen=0.0, last_seen=1.0)
+    assert record.plate_text == "MH 12 AB 1234"
+    assert record.ocr_confidence == pytest.approx(0.9)
+
+
+def test_minimum_confidence_can_be_overridden() -> None:
+    reads = [PlateRead("HR26AB1234", [0.3] * 10)]
+    record = recognise_track(1, reads, first_seen=0.0, last_seen=1.0, min_read_confidence=0.2)
+    assert (record.plate_text, record.state) == ("HR 26 AB 1234", "Haryana")
 
 
 def test_recognise_track_with_no_reads_is_unrecognised() -> None:

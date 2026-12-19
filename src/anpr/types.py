@@ -37,7 +37,12 @@ class VehicleRecord(BaseModel):
     track_id: int
     plate_text: str = Field(description="Plate text after voting and grammar correction.")
     raw_text: str = Field(description="Voted text before grammar correction.")
-    confidence: float = Field(ge=0.0, le=1.0)
+    confidence: float = Field(
+        ge=0.0, le=1.0, description="How strongly the reads of this vehicle agreed with each other."
+    )
+    ocr_confidence: float = Field(
+        default=0.0, ge=0.0, le=1.0, description="Mean OCR confidence of the plate text."
+    )
     kind: PlateKind
     state_code: str | None = None
     state: str | None = None

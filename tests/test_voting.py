@@ -57,3 +57,15 @@ def test_zero_confidence_reads() -> None:
 def test_mismatched_confidences_are_rejected() -> None:
     with pytest.raises(ValueError, match="confidences"):
         PlateRead("MH12", [0.9])
+
+
+def test_ocr_confidence_is_the_mean_of_the_winning_reads() -> None:
+    voted = vote([read("AB", 0.9), read("AB", 0.7), read("A8", 0.2)])
+    assert voted.text == "AB"
+    assert voted.ocr_confidence == pytest.approx((0.6 + 0.8) / 2)  # A: 3 reads, B: 2 reads
+    assert vote([read("AB", 0.3)]).ocr_confidence == pytest.approx(0.3)
+
+
+def test_mean_confidence() -> None:
+    assert PlateRead("AB", [0.2, 0.6]).mean_confidence == pytest.approx(0.4)
+    assert PlateRead("", []).mean_confidence == 0.0

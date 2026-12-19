@@ -107,7 +107,10 @@ docker compose -f docker/compose.yaml up --build
 | Bharat series | `22 BH 1234 AB` | BH series, no state or district |
 | Delhi, one-digit RTO | `DL 3C AB 1234` | Delhi, RTO 03 |
 | Known state, RTO not in the table | `MH 99 AB 1234` | Maharashtra, no district |
+| Low-confidence read | any text read at under 0.5 | Unread, no plate text or state |
 | Unknown state code | `XX 99 ZZ 9999` | Unrecognised, raw text kept |
+
+An OCR read whose mean character confidence is below 0.5 does not vote, and a vehicle with no read above that is reported as unread, with no state or district, because a wrong state is worse than no state. The 0.5 is a starting value that still needs tuning on the test set.
 
 Before decoding, look-alike characters are swapped by position (`O`/`0`, `I`/`1`, `B`/`8`, `S`/`5`, `Z`/`2`), so `T5 O9` becomes `TS 09`. All reads of one tracked vehicle are combined first with a confidence-weighted vote per character.
 

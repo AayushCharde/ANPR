@@ -26,6 +26,7 @@ RECORD_COLUMNS = [
     "rto_district",
     "rto_office",
     "rto_status",
+    "ocr_confidence",
     "confidence",
     "first_seen",
     "last_seen",
@@ -120,13 +121,16 @@ def video_tab() -> None:
     st.subheader(f"{job['filename']}: {len(records)} vehicle(s)")
     if job.get("video"):
         st.video(f"{API_URL}{job['video']}")
-        st.caption("Green: plate decoded. Orange: text did not match a known plate format.")
+        st.caption("Green: plate decoded. Orange: plate unread or not a known plate format.")
     if not records:
         st.info("No readable plate was found in this video.")
         return
     unread = sum(record["kind"] == "unrecognised" for record in records)
     if unread:
-        st.caption(f"{unread} of {len(records)} plates did not match a known plate format.")
+        st.caption(
+            f"{unread} of {len(records)} plates could not be read with enough confidence "
+            "or did not match a known plate format."
+        )
     show_records(records, f"anpr_{job_id}.csv")
 
 
