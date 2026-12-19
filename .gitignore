@@ -20,6 +20,9 @@ weights/
 *.onnx
 mlruns/
 runs/
+var/
+tests/media/*
+!tests/media/SOURCES.md
 data/raw/
 data/processed/
 *.mp4

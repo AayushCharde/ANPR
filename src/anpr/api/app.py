@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from anpr import __version__
 from anpr.api.stub import stub_records
+from anpr.api.videos import router as videos_router
 from anpr.decode.rto import default_table
 from anpr.detect.yolo import PlateDetector, VisionExtraMissing
 from anpr.ocr.grammar import correct
@@ -23,6 +24,9 @@ app = FastAPI(
     version=__version__,
     summary="Indian number plates from video, with registering state and RTO district.",
 )
+
+
+app.include_router(videos_router)
 
 
 class Health(BaseModel):
