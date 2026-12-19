@@ -117,18 +117,49 @@ class PlateDetector:
         results = self._model.predict(
             frame, imgsz=self.imgsz, conf=self.conf, device=self.device, verbose=False
         )
+        return self._detections(results[0].boxes, frame, frame_no)
+
+    def track(self, frame: npt.NDArray[np.uint8], frame_no: int = 0) -> list[PlateDetection]:
+        """Detect plates in the next BGR frame of a video and give each a persistent track ID.
+
+        Uses ByteTrack. Frames must be passed in order, and one detector must not
+        be shared between videos, because the tracker keeps state between calls.
+        Plates the tracker has not confirmed yet are left out.
+        """
+        results = self._model.track(
+            frame,
+            imgsz=self.imgsz,
+            conf=self.conf,
+            device=self.device,
+            tracker="bytetrack.yaml",
+            persist=True,
+            verbose=False,
+        )
         boxes = results[0].boxes
+        if boxes.id is None:
+            return []
+        track_ids = [int(i) for i in _to_numpy(boxes.id).reshape(-1)]
+        return self._detections(boxes, frame, frame_no, track_ids)
+
+    def _detections(
+        self,
+        boxes: Any,
+        frame: npt.NDArray[np.uint8],
+        frame_no: int,
+        track_ids: list[int] | None = None,
+    ) -> list[PlateDetection]:
         xyxy = _to_numpy(boxes.xyxy).reshape(-1, 4)
         confs = _to_numpy(boxes.conf).reshape(-1)
+        ids = track_ids if track_ids is not None else [UNTRACKED] * len(confs)
         detections = []
-        for coords, det_conf in zip(xyxy, confs, strict=True):
+        for coords, det_conf, track_id in zip(xyxy, confs, ids, strict=True):
             box = (float(coords[0]), float(coords[1]), float(coords[2]), float(coords[3]))
             crop = crop_plate(frame, box, self.pad)
             if crop.size == 0:
                 continue
             detections.append(
                 PlateDetection(
-                    track_id=UNTRACKED,
+                    track_id=track_id,
                     frame_no=frame_no,
                     plate_crop=crop,
                     box=box,
