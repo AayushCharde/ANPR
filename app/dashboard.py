@@ -21,6 +21,7 @@ API_URL = os.environ.get("ANPR_API_URL", "http://localhost:8000").rstrip("/")
 RECORD_COLUMNS = [
     "track_id",
     "plate_text",
+    "vehicle_type",
     "kind",
     "state",
     "rto_district",

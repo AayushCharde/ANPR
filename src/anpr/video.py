@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -48,6 +49,7 @@ class _Track:
     last_frame: int
     hits: int = 0
     reads: list[PlateRead] = field(default_factory=list)
+    vehicle_types: list[str | None] = field(default_factory=list)
     best_score: float = -1.0
     best_crop: Frame | None = None
 
@@ -114,6 +116,7 @@ def process_frames(
             track = tracks.setdefault(det.track_id, _Track(frame_no, frame_no))
             track.last_frame = frame_no
             track.hits += 1
+            track.vehicle_types.append(det.vehicle_type)
             if sightings is not None:
                 sightings.setdefault(det.track_id, []).append((frame_no, det.box))
             height = det.box[3] - det.box[1]
@@ -141,5 +144,8 @@ def process_frames(
             table=table,
             min_read_confidence=min_read_confidence,
         )
+        counts = Counter(t for t in track.vehicle_types if t)
+        if counts:
+            record = record.model_copy(update={"vehicle_type": counts.most_common(1)[0][0]})
         results.append(TrackResult(record=record, crop=track.best_crop))
     return results

@@ -15,6 +15,8 @@ import numpy.typing as npt
 
 from anpr.types import PlateDetection
 
+Box = tuple[float, float, float, float]
+
 WEIGHTS_DIR_ENV = "ANPR_WEIGHTS_DIR"
 WEIGHTS_ENV = "ANPR_DETECTOR_WEIGHTS"
 
@@ -23,6 +25,14 @@ WEIGHTS_ENV = "ANPR_DETECTOR_WEIGHTS"
 # replace them once trained.
 PRETRAINED_REPO = "ishaqinu/yolo26n-license-plate-detection"
 PRETRAINED_FILE = "alpr_26n.pt"
+
+MIN_ASPECT = 0.8
+MAX_ASPECT = 7.0
+"""Width-to-height limits of a plate box.
+
+Indian plates run from about 1.7 (two-line) to 6.3 (long front plate); the
+limits leave room for perspective. Starting values, not tuned on the test set.
+"""
 
 UNTRACKED = -1
 """``track_id`` of a detection that did not come from the tracker."""
@@ -75,9 +85,7 @@ def _to_numpy(values: Any) -> npt.NDArray[np.float64]:
     return np.asarray(values, dtype=np.float64)
 
 
-def crop_plate(
-    frame: npt.NDArray[np.uint8], box: tuple[float, float, float, float], pad: int
-) -> npt.NDArray[np.uint8]:
+def crop_plate(frame: npt.NDArray[np.uint8], box: Box, pad: int) -> npt.NDArray[np.uint8]:
     """Cut the plate out of ``frame`` with ``pad`` pixels of margin, clipped to the frame."""
     height, width = frame.shape[:2]
     x1 = max(round(box[0]) - pad, 0)
@@ -85,6 +93,12 @@ def crop_plate(
     x2 = min(round(box[2]) + pad, width)
     y2 = min(round(box[3]) + pad, height)
     return frame[y1:y2, x1:x2].copy()
+
+
+def plate_shaped(box: Box, min_aspect: float = MIN_ASPECT, max_aspect: float = MAX_ASPECT) -> bool:
+    """Whether a box is wide and flat enough, but not too flat, to be a number plate."""
+    width, height = box[2] - box[0], box[3] - box[1]
+    return width > 0 and height > 0 and min_aspect <= width / height <= max_aspect
 
 
 class PlateDetector:
@@ -97,20 +111,42 @@ class PlateDetector:
         imgsz: int = 960,
         conf: float = 0.25,
         pad: int = 10,
+        min_aspect: float = MIN_ASPECT,
+        max_aspect: float = MAX_ASPECT,
         device: str | None = None,
         model: Any = None,
     ) -> None:
         """Build a detector.
 
         ``weights`` defaults to :func:`ensure_weights`. ``pad`` is the margin in
-        pixels added around each crop so edge characters are not cut. ``model``
-        replaces the Ultralytics model, for tests.
+        pixels added around each crop so edge characters are not cut. Boxes whose
+        width-to-height ratio is outside ``min_aspect`` to ``max_aspect`` are
+        rejected. ``model`` replaces the Ultralytics model, for tests.
         """
         self.imgsz = imgsz
         self.conf = conf
         self.pad = pad
+        self.min_aspect = min_aspect
+        self.max_aspect = max_aspect
         self.device = device
         self._model = model if model is not None else _load_model(Path(weights or ensure_weights()))
+
+    def find(
+        self, images: list[npt.NDArray[np.uint8]], imgsz: int | None = None
+    ) -> list[list[tuple[Box, float]]]:
+        """Plate boxes and confidences for each image of a batch, most confident first.
+
+        Boxes are in the pixel coordinates of their own image.
+        """
+        if not images:
+            return []
+        results = self._model.predict(
+            images, imgsz=imgsz or self.imgsz, conf=self.conf, device=self.device, verbose=False
+        )
+        return [
+            sorted(((box, conf) for box, conf, _ in self._boxes(r.boxes)), key=lambda b: -b[1])
+            for r in results
+        ]
 
     def detect(self, frame: npt.NDArray[np.uint8], frame_no: int = 0) -> list[PlateDetection]:
         """Detect plates in one BGR frame, most confident first."""
@@ -141,6 +177,20 @@ class PlateDetector:
         track_ids = [int(i) for i in _to_numpy(boxes.id).reshape(-1)]
         return self._detections(boxes, frame, frame_no, track_ids)
 
+    def _boxes(
+        self, boxes: Any, track_ids: list[int] | None = None
+    ) -> list[tuple[Box, float, int]]:
+        """Plate-shaped boxes as (box, confidence, track ID)."""
+        xyxy = _to_numpy(boxes.xyxy).reshape(-1, 4)
+        confs = _to_numpy(boxes.conf).reshape(-1)
+        ids = track_ids if track_ids is not None else [UNTRACKED] * len(confs)
+        kept = []
+        for coords, det_conf, track_id in zip(xyxy, confs, ids, strict=True):
+            box = (float(coords[0]), float(coords[1]), float(coords[2]), float(coords[3]))
+            if plate_shaped(box, self.min_aspect, self.max_aspect):
+                kept.append((box, float(det_conf), track_id))
+        return kept
+
     def _detections(
         self,
         boxes: Any,
@@ -148,12 +198,8 @@ class PlateDetector:
         frame_no: int,
         track_ids: list[int] | None = None,
     ) -> list[PlateDetection]:
-        xyxy = _to_numpy(boxes.xyxy).reshape(-1, 4)
-        confs = _to_numpy(boxes.conf).reshape(-1)
-        ids = track_ids if track_ids is not None else [UNTRACKED] * len(confs)
         detections = []
-        for coords, det_conf, track_id in zip(xyxy, confs, ids, strict=True):
-            box = (float(coords[0]), float(coords[1]), float(coords[2]), float(coords[3]))
+        for box, det_conf, track_id in self._boxes(boxes, track_ids):
             crop = crop_plate(frame, box, self.pad)
             if crop.size == 0:
                 continue
@@ -163,7 +209,7 @@ class PlateDetector:
                     frame_no=frame_no,
                     plate_crop=crop,
                     box=box,
-                    det_conf=float(det_conf),
+                    det_conf=det_conf,
                 )
             )
         return sorted(detections, key=lambda d: d.det_conf, reverse=True)

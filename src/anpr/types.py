@@ -29,6 +29,8 @@ class PlateDetection:
     box: tuple[float, float, float, float]
     """Plate box in frame pixels as (x1, y1, x2, y2)."""
     det_conf: float
+    vehicle_type: str | None = None
+    """``car``, ``motorcycle``, ``bus`` or ``truck``, when the plate was found on a vehicle."""
 
 
 class VehicleRecord(BaseModel):
@@ -50,6 +52,7 @@ class VehicleRecord(BaseModel):
     rto_office: str | None = None
     rto_district: str | None = None
     rto_status: RtoStatus | None = None
+    vehicle_type: str | None = None
     notes: str = ""
     first_seen: float = Field(description="Seconds from the start of the video.")
     last_seen: float = Field(description="Seconds from the start of the video.")

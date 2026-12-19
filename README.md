@@ -13,8 +13,8 @@ Early development. The whole pipeline runs on an uploaded video using pretrained
 | Stage | State |
 | --- | --- |
 | 1. Ingest video or stream | Uploaded video files; no live stream yet |
-| 2. Detect plates (YOLO26) | Working, with pretrained YOLO26n plate weights |
-| 3. Track (ByteTrack) | Working, thresholds not tuned |
+| 2. Detect plates (YOLO26) | Working: vehicles first (COCO YOLO26n), then one plate inside each vehicle (pretrained YOLO26n plate weights) |
+| 3. Track (ByteTrack) | Working on vehicles, thresholds not tuned |
 | 4. Crop and clean | Padding and a minimum plate height only; no deskew or blur filter |
 | 5. Read (fast-plate-ocr) | Working, with the pretrained global model |
 | 6. Vote across frames and correct by plate grammar | Working |
@@ -65,6 +65,8 @@ uv sync --extra vision --extra ui
 uv run uvicorn anpr.api.app:app                 # terminal 1
 uv run streamlit run app/dashboard.py           # terminal 2, opens http://localhost:8501
 ```
+
+Detection is vehicle-first: a COCO-pretrained YOLO26n finds cars, motorcycles, buses and trucks, and the plate detector then looks for one plate inside each vehicle. Plate-like things outside a vehicle, such as signage, are never looked at, boxes that are not plate-shaped are rejected, and each record carries a vehicle type. It costs about four times the compute of plate-only detection on a busy street, COCO has no auto-rickshaw class, and the vehicle type is often wrong. Set `ANPR_DETECTION_MODE=plate` to run the plate detector on the whole frame instead.
 
 The first detection downloads the pretrained plate weights ([ishaqinu/yolo26n-license-plate-detection](https://huggingface.co/ishaqinu/yolo26n-license-plate-detection), AGPL-3.0) into `weights/`, which is not committed. They were trained on a global dataset; their model card says accuracy on Indian and two-line plates is not established. Set `ANPR_DETECTOR_WEIGHTS` to use other weights.
 

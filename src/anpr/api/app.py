@@ -15,7 +15,8 @@ from anpr import __version__
 from anpr.api.stub import stub_records
 from anpr.api.videos import router as videos_router
 from anpr.decode.rto import default_table
-from anpr.detect.yolo import PlateDetector, VisionExtraMissing
+from anpr.detect import PlateDetector, VehicleFirstDetector, build_detector
+from anpr.detect.yolo import VisionExtraMissing
 from anpr.ocr.grammar import correct
 from anpr.types import PlateKind, RtoStatus, VehicleRecord
 
@@ -56,6 +57,7 @@ class DecodeResponse(BaseModel):
 class DetectedPlate(BaseModel):
     box: tuple[float, float, float, float] = Field(description="(x1, y1, x2, y2) in pixels.")
     det_conf: float
+    vehicle_type: str | None = None
 
 
 class DetectResponse(BaseModel):
@@ -68,10 +70,10 @@ MAX_IMAGE_BYTES = 20 * 1024 * 1024
 
 
 @lru_cache(maxsize=1)
-def get_detector() -> PlateDetector:
+def get_detector() -> PlateDetector | VehicleFirstDetector:
     """The detector, loaded on first use and shared by every request."""
     try:
-        return PlateDetector()
+        return build_detector()
     except VisionExtraMissing as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
@@ -118,7 +120,8 @@ def decode(request: DecodeRequest) -> DecodeResponse:
 
 @app.post("/detect")
 def detect(
-    image: UploadFile, detector: Annotated[PlateDetector, Depends(get_detector)]
+    image: UploadFile,
+    detector: Annotated[PlateDetector | VehicleFirstDetector, Depends(get_detector)],
 ) -> DetectResponse:
     """Find number plates in an uploaded image."""
     data = image.file.read(MAX_IMAGE_BYTES + 1)
@@ -133,5 +136,8 @@ def detect(
     return DetectResponse(
         width=frame.shape[1],
         height=frame.shape[0],
-        plates=[DetectedPlate(box=p.box, det_conf=p.det_conf) for p in plates],
+        plates=[
+            DetectedPlate(box=p.box, det_conf=p.det_conf, vehicle_type=p.vehicle_type)
+            for p in plates
+        ],
     )

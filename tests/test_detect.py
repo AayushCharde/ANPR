@@ -123,7 +123,7 @@ def test_detect_endpoint_without_vision_extra(monkeypatch: pytest.MonkeyPatch) -
         raise VisionExtraMissing
 
     get_detector.cache_clear()
-    monkeypatch.setattr("anpr.api.app.PlateDetector", missing)
+    monkeypatch.setattr("anpr.api.app.build_detector", missing)
     response = TestClient(app).post("/detect", files={"image": ("car.png", _png(), "image/png")})
     get_detector.cache_clear()
     assert response.status_code == 503

@@ -17,7 +17,8 @@ from PIL import Image
 
 from anpr.annotate import write_annotated
 from anpr.api.store import Job, JobStore
-from anpr.detect.yolo import PlateDetector, VisionExtraMissing
+from anpr.detect import build_detector
+from anpr.detect.yolo import VisionExtraMissing
 from anpr.ocr.reader import PlateReader
 from anpr.types import VehicleRecord
 from anpr.video import (
@@ -65,7 +66,7 @@ def _process_video(
             frames,
             fps=fps,
             frame_count=frame_count,
-            tracker=PlateDetector(),
+            tracker=build_detector(),
             reader=_reader(),
             on_progress=lambda f: on_progress(f * 0.8),
             sightings=sightings,
